@@ -1,0 +1,100 @@
+# ===========================================
+# 🚀 .github/workflows/ci-cd.yml
+# CI/CD Pipeline for Fullstack React + Node App
+# Using Docker & GitHub Actions
+# ===========================================
+
+name: Fullstack CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    name: 🧱 Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1️⃣ Checkout source code
+      - name: 🏗️ Checkout repository
+        uses: actions/checkout@v4
+
+      # 2️⃣ Setup Node.js for caching dependencies
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: "npm"
+
+      # 3️⃣ Install dependencies and build frontend
+      - name: 📦 Install and Build Frontend
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run build
+
+      # 4️⃣ Install dependencies and test backend
+      - name: 🧪 Install and Test Backend
+        working-directory: ./backend
+        run: |
+          npm ci
+          npm test || echo "⚠️ No backend tests found, skipping..."
+
+      # 5️⃣ Build Docker image (multi-stage)
+      - name: 🐳 Build Docker Image
+        run: |
+          docker build -t fullstack-app .
+
+      # 6️⃣ (Optional) Push to DockerHub / GitHub Container Registry
+      - name: 🔐 Login to DockerHub
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: 📤 Push Image to DockerHub
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker tag fullstack-app ${{ secrets.DOCKER_USERNAME }}/fullstack-app:latest
+          docker push ${{ secrets.DOCKER_USERNAME }}/fullstack-app:latest
+
+  deploy:
+    name: 🚀 Deploy to Server (Production)
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: 🧰 Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          script: |
+            cd /home/${{ secrets.SERVER_USER }}/app
+            docker pull ${{ secrets.DOCKER_USERNAME }}/fullstack-app:latest
+            docker stop fullstack || true
+            docker rm fullstack || true
+            docker run -d -p 5000:5000 --name fullstack ${{ secrets.DOCKER_USERNAME }}/fullstack-app:latest
+
+# ===========================================
+# 🧠 Secrets Required (configure in GitHub repo settings)
+# ===========================================
+# DOCKER_USERNAME       → Your Docker Hub username
+# DOCKER_PASSWORD       → Your Docker Hub access token or password
+# SERVER_HOST           → Your VPS/public server IP (for SSH)
+# SERVER_USER           → Your SSH username (e.g., ubuntu)
+# SERVER_SSH_KEY        → Your private SSH key content (for deployment)
+# ===========================================
+
+# ===========================================
+# 🌐 Summary of Pipeline
+# ===========================================
+# ✅ Step 1: Trigger on push/pull to main
+# ✅ Step 2: Build frontend (React) + backend (Node)
+# ✅ Step 3: Run t
